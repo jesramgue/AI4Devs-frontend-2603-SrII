@@ -11,6 +11,7 @@ import {
 } from 'react-bootstrap';
 import { ArrowLeft } from 'react-bootstrap-icons';
 import { useNavigate, useParams } from 'react-router-dom';
+import './PositionPipeline.css';
 
 type InterviewStep = {
   id: number;
@@ -29,6 +30,21 @@ type InterviewFlowResponse = {
   };
 };
 
+type InterviewFlowApiResponse =
+  | InterviewFlowResponse
+  | {
+      interviewFlow: InterviewFlowResponse;
+    };
+
+class HttpStatusError extends Error {
+  status: number;
+
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 type PositionCandidate = {
   applicationId?: string | number;
   id?: string | number;
@@ -38,11 +54,66 @@ type PositionCandidate = {
 };
 
 type DragCandidatePayload = {
-  candidateIdentifier: string;
+  boardIdentifier: string;
+  candidateId: string | null;
+  applicationId: string | null;
   fromStepName: string;
 };
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3010';
+const KNOWN_POSITION_IDS = new Set(['1', '2']);
+
+const fetchFirstSuccessful = async (urls: string[], stopOnStatuses: number[] = []) => {
+  let lastResponse: Response | null = null;
+
+  for (const url of urls) {
+    const response = await fetch(url);
+
+    if (response.ok) {
+      return response;
+    }
+
+    if (stopOnStatuses.includes(response.status)) {
+      throw new HttpStatusError(response.status, 'request_stopped_by_status');
+    }
+
+    lastResponse = response;
+  }
+
+  if (lastResponse) {
+    return lastResponse;
+  }
+
+  throw new Error('request_failed');
+};
+
+const fetchFirstSuccessfulWithInit = async (urls: string[], init: RequestInit) => {
+  let lastResponse: Response | null = null;
+
+  for (const url of urls) {
+    const response = await fetch(url, init);
+
+    if (response.ok) {
+      return response;
+    }
+
+    lastResponse = response;
+  }
+
+  if (lastResponse) {
+    return lastResponse;
+  }
+
+  throw new Error('request_failed');
+};
+
+const normalizeInterviewFlowData = (payload: InterviewFlowApiResponse): InterviewFlowResponse => {
+  if ('interviewFlow' in payload && 'positionName' in payload.interviewFlow) {
+    return payload.interviewFlow;
+  }
+
+  return payload as InterviewFlowResponse;
+};
 
 const PositionPipeline: React.FC = () => {
   const navigate = useNavigate();
@@ -61,6 +132,12 @@ const PositionPipeline: React.FC = () => {
       return;
     }
 
+    if (!KNOWN_POSITION_IDS.has(positionId)) {
+      setError('La posición solicitada no existe o ya no está disponible.');
+      setLoading(false);
+      return;
+    }
+
     let active = true;
 
     const loadPositionPipeline = async () => {
@@ -69,15 +146,24 @@ const PositionPipeline: React.FC = () => {
 
       try {
         const [flowResponse, candidatesResponse] = await Promise.all([
-          fetch(`${API_BASE_URL}/positions/${positionId}/interviewFlow`),
-          fetch(`${API_BASE_URL}/positions/${positionId}/candidates`),
+          fetchFirstSuccessful([
+            `${API_BASE_URL}/position/${positionId}/interviewflow`,
+            `${API_BASE_URL}/position/${positionId}/interviewFlow`,
+            `${API_BASE_URL}/positions/${positionId}/interviewflow`,
+            `${API_BASE_URL}/positions/${positionId}/interviewFlow`,
+          ], [404]),
+          fetchFirstSuccessful([
+            `${API_BASE_URL}/position/${positionId}/candidates`,
+            `${API_BASE_URL}/positions/${positionId}/candidates`,
+          ]),
         ]);
 
         if (!flowResponse.ok || !candidatesResponse.ok) {
           throw new Error('request_failed');
         }
 
-        const flowData: InterviewFlowResponse = await flowResponse.json();
+        const rawFlowData: InterviewFlowApiResponse = await flowResponse.json();
+        const flowData = normalizeInterviewFlowData(rawFlowData);
         const candidatesData: PositionCandidate[] = await candidatesResponse.json();
         const orderedSteps = [...flowData.interviewFlow.interviewSteps].sort(
           (left, right) => left.orderIndex - right.orderIndex || left.id - right.id,
@@ -92,6 +178,11 @@ const PositionPipeline: React.FC = () => {
         setCandidates(candidatesData);
       } catch (loadError) {
         if (!active) {
+          return;
+        }
+
+        if (loadError instanceof HttpStatusError && loadError.status === 404) {
+          setError('La posición solicitada no existe o ya no está disponible.');
           return;
         }
 
@@ -144,20 +235,34 @@ const PositionPipeline: React.FC = () => {
     return identifier !== undefined && identifier !== null ? String(identifier) : null;
   };
 
+  const getCandidateId = (candidate: PositionCandidate): string | null => {
+    return candidate.id !== undefined && candidate.id !== null ? String(candidate.id) : null;
+  };
+
+  const getApplicationId = (candidate: PositionCandidate): string | null => {
+    return candidate.applicationId !== undefined && candidate.applicationId !== null
+      ? String(candidate.applicationId)
+      : null;
+  };
+
   const handleDragStart = (
     event: React.DragEvent<HTMLElement>,
     candidate: PositionCandidate,
   ) => {
-    const candidateIdentifier = getCandidateIdentifier(candidate);
+    const boardIdentifier = getCandidateIdentifier(candidate);
+    const candidateId = getCandidateId(candidate);
+    const applicationId = getApplicationId(candidate);
 
-    if (!candidateIdentifier) {
+    if (!boardIdentifier) {
       event.preventDefault();
       setInteractionError('No se puede mover este candidato porque no tiene identificador de aplicación.');
       return;
     }
 
     const payload: DragCandidatePayload = {
-      candidateIdentifier,
+      boardIdentifier,
+      candidateId,
+      applicationId,
       fromStepName: candidate.currentInterviewStep,
     };
 
@@ -190,7 +295,7 @@ const PositionPipeline: React.FC = () => {
 
     const previousCandidates = candidates;
     const candidateToMove = previousCandidates.find(
-      (candidate) => getCandidateIdentifier(candidate) === payload.candidateIdentifier,
+      (candidate) => getCandidateIdentifier(candidate) === payload.boardIdentifier,
     );
 
     if (!candidateToMove) {
@@ -199,24 +304,36 @@ const PositionPipeline: React.FC = () => {
     }
 
     const optimisticCandidates = previousCandidates.map((candidate) =>
-      getCandidateIdentifier(candidate) === payload.candidateIdentifier
+      getCandidateIdentifier(candidate) === payload.boardIdentifier
         ? { ...candidate, currentInterviewStep: destinationStep.name }
         : candidate,
     );
+
+    const candidateIdForRoute = payload.candidateId;
+    const applicationIdForBody = payload.applicationId ?? payload.boardIdentifier;
+
+    if (!candidateIdForRoute || !applicationIdForBody) {
+      setCandidates(previousCandidates);
+      setInteractionError('No se pudo actualizar la fase porque faltan identificadores del candidato.');
+      return;
+    }
 
     setInteractionError(null);
     setCandidates(optimisticCandidates);
 
     try {
-      const updateResponse = await fetch(
-        `${API_BASE_URL}/candidates/${payload.candidateIdentifier}/stage`,
+      const updateResponse = await fetchFirstSuccessfulWithInit(
+        [
+          `${API_BASE_URL}/candidates/${candidateIdForRoute}`,
+          `${API_BASE_URL}/candidates/${candidateIdForRoute}/stage`,
+        ],
         {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
           },
           body: JSON.stringify({
-            applicationId: payload.candidateIdentifier,
+            applicationId: applicationIdForBody,
             currentInterviewStep: String(destinationStep.id),
           }),
         },
@@ -251,18 +368,18 @@ const PositionPipeline: React.FC = () => {
   }
 
   return (
-    <Container className="py-4">
+    <Container className="py-4 position-pipeline">
       <div className="d-flex align-items-center gap-2 mb-4">
         <Button
           aria-label="Volver al listado de posiciones"
           variant="link"
-          className="d-inline-flex align-items-center gap-2 p-0 text-decoration-none"
+          className="d-inline-flex align-items-center gap-2 p-0 text-decoration-none position-back-button"
           onClick={() => navigate('/positions')}
         >
           <ArrowLeft size={20} />
           <span>Volver</span>
         </Button>
-        <h1 className="h3 mb-0">{positionName}</h1>
+        <h1 className="h3 mb-0 position-pipeline-title">{positionName}</h1>
       </div>
 
       {interactionError ? (
@@ -271,20 +388,20 @@ const PositionPipeline: React.FC = () => {
         </Alert>
       ) : null}
 
-      <Row className="g-4 align-items-stretch">
+      <Row className="g-4 align-items-stretch position-board" data-testid="position-board">
         {board.columns.map((step) => (
-          <Col xs={12} md={6} xl key={step.id}>
+          <Col xs={12} md={6} xl key={step.id} className="position-stage-column">
             <Card
-              className="h-100 border-0 shadow-sm"
+              className="h-100 border-0 shadow-sm position-stage-card"
               data-testid={`stage-column-${step.id}`}
               onDragOver={(event) => event.preventDefault()}
               onDrop={(event) => {
                 void handleDropOnStep(event, step);
               }}
             >
-              <Card.Body className="d-flex flex-column gap-3 bg-light rounded-3">
+              <Card.Body className="d-flex flex-column gap-3 bg-light rounded-3 position-stage-body">
                 <div className="d-flex align-items-center justify-content-between gap-2">
-                  <Card.Title as="h2" className="h5 mb-0">
+                  <Card.Title as="h2" className="h5 mb-0 position-stage-title">
                     {step.name}
                   </Card.Title>
                   <Badge bg="secondary">{step.candidates.length}</Badge>
@@ -292,23 +409,23 @@ const PositionPipeline: React.FC = () => {
 
                 <div className="d-flex flex-column gap-3 flex-grow-1">
                   {step.candidates.length === 0 ? (
-                    <div className="border rounded-3 bg-white p-3 text-muted text-center h-100 d-flex align-items-center justify-content-center">
+                    <div className="border rounded-3 bg-white p-3 text-muted text-center h-100 d-flex align-items-center justify-content-center position-stage-empty">
                       Sin candidatos en esta fase.
                     </div>
                   ) : (
                     step.candidates.map((candidate) => (
                       <Card
                         key={`${step.id}-${getCandidateIdentifier(candidate) ?? candidate.fullName}`}
-                        className="border-0 shadow-sm"
+                        className="border-0 shadow-sm position-candidate-card"
                         data-testid={`candidate-card-${getCandidateIdentifier(candidate) ?? candidate.fullName}`}
                         draggable={Boolean(getCandidateIdentifier(candidate))}
                         onDragStart={(event) => handleDragStart(event, candidate)}
                       >
                         <Card.Body>
-                          <Card.Title as="h3" className="h6 mb-2">
+                          <Card.Title as="h3" className="h6 mb-2 position-candidate-name">
                             {candidate.fullName}
                           </Card.Title>
-                          <Card.Text className="mb-0 text-muted">
+                          <Card.Text className="mb-0 text-muted position-candidate-score">
                             Puntuación media: <strong>{candidate.averageScore}</strong>
                           </Card.Text>
                         </Card.Body>

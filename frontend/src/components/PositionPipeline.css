@@ -1,0 +1,33 @@
+.position-pipeline-title,
+.position-stage-title,
+.position-candidate-name {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.position-back-button {
+  min-height: 44px;
+}
+
+.position-stage-body {
+  min-height: 20rem;
+}
+
+.position-stage-empty {
+  min-height: 7rem;
+}
+
+.position-candidate-card {
+  cursor: grab;
+  touch-action: manipulation;
+}
+
+.position-candidate-card:active {
+  cursor: grabbing;
+}
+
+@media (max-width: 767.98px) {
+  .position-stage-body {
+    min-height: auto;
+  }
+}

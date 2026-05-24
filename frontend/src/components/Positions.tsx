@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 
 type Position = {
     id: number;
+    pipelineId?: number;
     title: string;
     manager: string;
     deadline: string;
@@ -11,8 +12,8 @@ type Position = {
 };
 
 const mockPositions: Position[] = [
-    { id: 1, title: 'Senior Backend Engineer', manager: 'John Doe', deadline: '2024-12-31', status: 'Abierto' },
-    { id: 2, title: 'Junior Android Engineer', manager: 'Jane Smith', deadline: '2024-11-15', status: 'Contratado' },
+    { id: 1, pipelineId: 1, title: 'Senior Backend Engineer', manager: 'John Doe', deadline: '2024-12-31', status: 'Abierto' },
+    { id: 2, pipelineId: 2, title: 'Junior Android Engineer', manager: 'Jane Smith', deadline: '2024-11-15', status: 'Contratado' },
     { id: 3, title: 'Product Manager', manager: 'Alex Jones', deadline: '2024-07-31', status: 'Borrador' }
 ];
 
@@ -59,7 +60,11 @@ const Positions: React.FC = () => {
                                     {position.status}
                                 </span>
                                 <div className="d-flex justify-content-between mt-3">
-                                    <Link to={`/positions/${position.id}`} className="btn btn-primary">Ver proceso</Link>
+                                    {position.pipelineId ? (
+                                        <Link to={`/positions/${position.pipelineId}`} className="btn btn-primary">Ver proceso</Link>
+                                    ) : (
+                                        <Button variant="secondary" disabled>Proceso no disponible</Button>
+                                    )}
                                     <Button variant="secondary">Editar</Button>
                                 </div>
                             </Card.Body>
