@@ -371,3 +371,37 @@ Important caveat
 If you manually type http://localhost:3000/positions/3, backend will still correctly return 404 because that resource does not exist.
 The app now handles this better with a clear not-found message, and normal navigation won’t send users there anymore.
 ~~~
+
+## PROMPT 8: Mutant testing
+~~~text
+Act as a senior QA automation engineer specialized in mutation testing.
+Set up mutation testing with StrykerJS for the frontend only in this repository, and integrate it into CI with enforceable quality gates.
+
+Project constraints:
+
+Monorepo structure with frontend and backend.
+Work only in frontend.
+Frontend uses React (Create React App), Jest, and TypeScript.
+Do not touch backend files.
+Keep changes minimal and production-safe.
+Objectives:
+
+Install and configure StrykerJS for Jest + TypeScript in frontend.
+Add mutation test scripts in frontend/package.json.
+Generate HTML mutation report locally.
+Add CI workflow to run mutation testing on pull requests affecting frontend.
+Enforce minimum mutation score thresholds.
+Quality gate requirements:
+
+break at: 70
+high: 80
+low: 70
+If score < 70, CI must fail.
+If score is between 70 and 79, CI passes but prints warning and improvement suggestions
+~~~
+## PROMPT 8: Result
+~~~text
+Configured frontend-only mutation testing with StrykerJS and CI quality gates, without touching backend. The key pieces are frontend/package.json, frontend/stryker.conf.json, frontend/scripts/stryker-quality-gate.mjs, and .github/workflows/frontend-mutation-testing.yml. The workflow runs on pull requests that touch frontend/**, uploads the HTML/JSON mutation reports as artifacts, enforces break: 70, low: 70, high: 80, and prints a GitHub Actions warning with improvement targets when the score lands in the 70–79 band.
+
+Validation is complete. npm run mutation:test:dry-run passed, and a real npm run mutation:test:ci produced reports at frontend/reports/mutation/html/index.html and frontend/reports/mutation/mutation.json. The current frontend baseline score is 27.49, so the new CI gate will fail as designed until coverage improves; the biggest current gap is src/components/AddCandidateForm.js, which is largely uncovered by tests.
+~~~~

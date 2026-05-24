@@ -11,6 +11,22 @@ type Position = {
     status: 'Abierto' | 'Contratado' | 'Cerrado' | 'Borrador';
 };
 
+export const getPositionStatusBadgeClass = (status: Position['status'] | string): string => {
+    if (status === 'Abierto') {
+        return 'bg-warning';
+    }
+
+    if (status === 'Contratado') {
+        return 'bg-success';
+    }
+
+    if (status === 'Borrador') {
+        return 'bg-secondary';
+    }
+
+    return 'bg-warning';
+};
+
 const mockPositions: Position[] = [
     { id: 1, pipelineId: 1, title: 'Senior Backend Engineer', manager: 'John Doe', deadline: '2024-12-31', status: 'Abierto' },
     { id: 2, pipelineId: 2, title: 'Junior Android Engineer', manager: 'Jane Smith', deadline: '2024-11-15', status: 'Contratado' },
@@ -56,7 +72,7 @@ const Positions: React.FC = () => {
                                     <strong>Manager:</strong> {position.manager}<br />
                                     <strong>Deadline:</strong> {position.deadline}
                                 </Card.Text>
-                                <span className={`badge ${position.status === 'Abierto' ? 'bg-warning' : position.status === 'Contratado' ? 'bg-success' : position.status === 'Borrador' ? 'bg-secondary' : 'bg-warning'} text-white`}>
+                                <span className={`badge ${getPositionStatusBadgeClass(position.status)} text-white`}>
                                     {position.status}
                                 </span>
                                 <div className="d-flex justify-content-between mt-3">

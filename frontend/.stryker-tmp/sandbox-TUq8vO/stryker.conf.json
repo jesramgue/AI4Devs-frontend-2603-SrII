@@ -1,0 +1,41 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "jest",
+  "jest": {
+    "projectType": "create-react-app"
+  },
+  "checkers": [
+    "typescript"
+  ],
+  "coverageAnalysis": "all",
+  "ignorePatterns": [
+    "build"
+  ],
+  "mutate": [
+    "src/**/*.{js,jsx,ts,tsx}",
+    "!src/**/*.test.{js,jsx,ts,tsx}",
+    "!src/**/*.d.ts",
+    "!src/index.tsx",
+    "!src/setupTests.ts",
+    "!src/reportWebVitals.ts",
+    "!src/react-app-env.d.ts",
+    "!src/App.js"
+  ],
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/html/index.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
+  "thresholds": {
+    "break": 70,
+    "high": 80,
+    "low": 70
+  }
+}

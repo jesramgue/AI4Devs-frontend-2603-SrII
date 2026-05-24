@@ -1,0 +1,51 @@
+name: Frontend Mutation Testing
+
+on:
+  pull_request:
+    paths:
+      - frontend/**
+      - .github/workflows/frontend-mutation-testing.yml
+
+jobs:
+  mutation-testing:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Run frontend mutation tests
+        id: mutation
+        continue-on-error: true
+        run: npm run mutation:test:ci
+
+      - name: Upload mutation reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-mutation-report
+          path: frontend/reports/mutation
+          if-no-files-found: warn
+
+      - name: Print mutation quality summary
+        if: always()
+        run: node scripts/stryker-quality-gate.mjs
+
+      - name: Enforce mutation testing result
+        if: always() && steps.mutation.outcome == 'failure'
+        run: |
+          echo "Frontend mutation testing failed. Review reports/mutation/mutation.html and reports/mutation/mutation.json."
+          exit 1

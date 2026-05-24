@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import PositionPipeline from './PositionPipeline';
 
@@ -266,6 +266,14 @@ describe('PositionPipeline', () => {
   });
 
   it('moves a candidate to a different stage and sends the update request', async () => {
+    const managerCandidate = {
+      id: 3,
+      applicationId: 103,
+      fullName: 'Morgan Lee',
+      currentInterviewStep: 'Manager Interview',
+      averageScore: 5,
+    };
+
     mockFetch([
       {
         path: '/positions/1/interviewFlow',
@@ -278,11 +286,19 @@ describe('PositionPipeline', () => {
         path: '/positions/1/candidates',
         response: {
           ok: true,
-          json: async () => candidatesResponse,
+          json: async () => [...candidatesResponse, managerCandidate],
         },
       },
       {
         path: '/candidates/2',
+        method: 'PUT',
+        response: {
+          ok: false,
+          json: async () => ({ message: 'fallback' }),
+        },
+      },
+      {
+        path: '/candidates/2/stage',
         method: 'PUT',
         response: {
           ok: true,
@@ -302,11 +318,16 @@ describe('PositionPipeline', () => {
     await waitFor(() => {
       const technicalColumn = screen.getByTestId('stage-column-2');
       expect(within(technicalColumn).getByText('Carlos Garcia')).toBeInTheDocument();
+      expect(within(technicalColumn).getByText('Jane Smith')).toBeInTheDocument();
     });
+
+    expect(within(screen.getByTestId('stage-column-3')).getByText('Morgan Lee')).toBeInTheDocument();
+    expect(within(screen.getByTestId('stage-column-1')).queryByText('Carlos Garcia')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     const fetchMock = global.fetch as jest.Mock;
     expect(fetchMock).toHaveBeenCalledWith(
-      expect.stringContaining('/candidates/2'),
+      expect.stringContaining('/candidates/2/stage'),
       expect.objectContaining({
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -390,6 +411,188 @@ describe('PositionPipeline', () => {
     expect(within(screeningColumn).getByText('Carlos Garcia')).toBeInTheDocument();
   });
 
+  it('prevents dragging candidates without identifiers and shows an interaction error', async () => {
+    mockFetch([
+      {
+        path: '/positions/1/interviewFlow',
+        response: {
+          ok: true,
+          json: async () => interviewFlowResponse,
+        },
+      },
+      {
+        path: '/positions/1/candidates',
+        response: {
+          ok: true,
+          json: async () => [
+            {
+              fullName: 'Nameless Candidate',
+              currentInterviewStep: 'Initial Screening',
+              averageScore: 2,
+            },
+          ],
+        },
+      },
+    ]);
+
+    renderPipeline();
+
+    await screen.findByRole('heading', { name: 'Senior backend engineer' });
+
+    const dataTransfer = createDataTransfer();
+    fireEvent.dragStart(screen.getByTestId('candidate-card-Nameless Candidate'), {
+      dataTransfer,
+    });
+
+    expect(screen.getByText('No se puede mover este candidato porque no tiene identificador de aplicación.')).toBeInTheDocument();
+  });
+
+  it('ignores empty drag payloads without updating the stage', async () => {
+    mockFetch([
+      {
+        path: '/positions/1/interviewFlow',
+        response: {
+          ok: true,
+          json: async () => interviewFlowResponse,
+        },
+      },
+      {
+        path: '/positions/1/candidates',
+        response: {
+          ok: true,
+          json: async () => candidatesResponse,
+        },
+      },
+    ]);
+
+    renderPipeline();
+
+    await screen.findByRole('heading', { name: 'Senior backend engineer' });
+
+    fireEvent.drop(screen.getByTestId('stage-column-2'), {
+      dataTransfer: createDataTransfer(),
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    expect((global.fetch as jest.Mock)).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows an interaction error when the drag payload cannot be parsed', async () => {
+    mockFetch([
+      {
+        path: '/positions/1/interviewFlow',
+        response: {
+          ok: true,
+          json: async () => interviewFlowResponse,
+        },
+      },
+      {
+        path: '/positions/1/candidates',
+        response: {
+          ok: true,
+          json: async () => candidatesResponse,
+        },
+      },
+    ]);
+
+    renderPipeline();
+
+    await screen.findByRole('heading', { name: 'Senior backend engineer' });
+
+    const dataTransfer = createDataTransfer();
+    dataTransfer.setData('application/json', '{invalid-json');
+    fireEvent.drop(screen.getByTestId('stage-column-2'), { dataTransfer });
+
+    expect(await screen.findByText('No se pudo procesar el movimiento del candidato.')).toBeInTheDocument();
+  });
+
+  it('shows an interaction error when the dragged candidate is no longer on the board', async () => {
+    mockFetch([
+      {
+        path: '/positions/1/interviewFlow',
+        response: {
+          ok: true,
+          json: async () => interviewFlowResponse,
+        },
+      },
+      {
+        path: '/positions/1/candidates',
+        response: {
+          ok: true,
+          json: async () => candidatesResponse,
+        },
+      },
+    ]);
+
+    renderPipeline();
+
+    await screen.findByRole('heading', { name: 'Senior backend engineer' });
+
+    const dataTransfer = createDataTransfer();
+    dataTransfer.setData('application/json', JSON.stringify({
+      boardIdentifier: '999',
+      candidateId: '999',
+      applicationId: '999',
+      fromStepName: 'Initial Screening',
+    }));
+
+    fireEvent.drop(screen.getByTestId('stage-column-2'), { dataTransfer });
+
+    expect(await screen.findByText('No se encontró el candidato que intentas mover.')).toBeInTheDocument();
+  });
+
+  it('shows an interaction error when the drag payload misses required identifiers', async () => {
+    mockFetch([
+      {
+        path: '/positions/1/interviewFlow',
+        response: {
+          ok: true,
+          json: async () => interviewFlowResponse,
+        },
+      },
+      {
+        path: '/positions/1/candidates',
+        response: {
+          ok: true,
+          json: async () => candidatesResponse,
+        },
+      },
+    ]);
+
+    renderPipeline();
+
+    await screen.findByRole('heading', { name: 'Senior backend engineer' });
+
+    const dataTransfer = createDataTransfer();
+    dataTransfer.setData('application/json', JSON.stringify({
+      boardIdentifier: '102',
+      candidateId: null,
+      applicationId: null,
+      fromStepName: 'Initial Screening',
+    }));
+
+    fireEvent.drop(screen.getByTestId('stage-column-2'), { dataTransfer });
+
+    expect(await screen.findByText('No se pudo actualizar la fase porque faltan identificadores del candidato.')).toBeInTheDocument();
+    expect((global.fetch as jest.Mock)).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a missing-position message when the route does not provide a position id', async () => {
+    render(
+      <MemoryRouter initialEntries={['/positions']}>
+        <Routes>
+          <Route path="/positions" element={<PositionPipeline />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('No se ha encontrado la posición solicitada.')).toBeInTheDocument();
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('applies responsive layout and interaction classes for the kanban board', async () => {
     mockFetch([
       {
@@ -416,6 +619,10 @@ describe('PositionPipeline', () => {
     expect(screen.getByRole('button', { name: 'Volver al listado de posiciones' })).toHaveClass('position-back-button');
     expect(screen.getByTestId('stage-column-1').parentElement).toHaveClass('col-12');
     expect(screen.getByTestId('candidate-card-101')).toHaveClass('position-candidate-card');
+
+    const dragOverEvent = createEvent.dragOver(screen.getByTestId('stage-column-1'));
+    fireEvent(screen.getByTestId('stage-column-1'), dragOverEvent);
+    expect(dragOverEvent.defaultPrevented).toBe(true);
   });
 
   it('keeps long stage and candidate text visible with wrapping classes', async () => {
