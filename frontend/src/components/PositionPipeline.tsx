@@ -30,9 +30,16 @@ type InterviewFlowResponse = {
 };
 
 type PositionCandidate = {
+  applicationId?: string | number;
+  id?: string | number;
   fullName: string;
   currentInterviewStep: string;
   averageScore: number;
+};
+
+type DragCandidatePayload = {
+  candidateIdentifier: string;
+  fromStepName: string;
 };
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:3010';
@@ -45,6 +52,7 @@ const PositionPipeline: React.FC = () => {
   const [candidates, setCandidates] = useState<PositionCandidate[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [interactionError, setInteractionError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!positionId) {
@@ -130,6 +138,99 @@ const PositionPipeline: React.FC = () => {
     };
   }, [candidates, steps]);
 
+  const getCandidateIdentifier = (candidate: PositionCandidate): string | null => {
+    const identifier = candidate.applicationId ?? candidate.id;
+
+    return identifier !== undefined && identifier !== null ? String(identifier) : null;
+  };
+
+  const handleDragStart = (
+    event: React.DragEvent<HTMLElement>,
+    candidate: PositionCandidate,
+  ) => {
+    const candidateIdentifier = getCandidateIdentifier(candidate);
+
+    if (!candidateIdentifier) {
+      event.preventDefault();
+      setInteractionError('No se puede mover este candidato porque no tiene identificador de aplicación.');
+      return;
+    }
+
+    const payload: DragCandidatePayload = {
+      candidateIdentifier,
+      fromStepName: candidate.currentInterviewStep,
+    };
+
+    event.dataTransfer.setData('application/json', JSON.stringify(payload));
+    event.dataTransfer.effectAllowed = 'move';
+    setInteractionError(null);
+  };
+
+  const handleDropOnStep = async (event: React.DragEvent<HTMLElement>, destinationStep: InterviewStep) => {
+    event.preventDefault();
+
+    const payloadText = event.dataTransfer.getData('application/json');
+
+    if (!payloadText) {
+      return;
+    }
+
+    let payload: DragCandidatePayload;
+
+    try {
+      payload = JSON.parse(payloadText) as DragCandidatePayload;
+    } catch (payloadError) {
+      setInteractionError('No se pudo procesar el movimiento del candidato.');
+      return;
+    }
+
+    if (payload.fromStepName === destinationStep.name) {
+      return;
+    }
+
+    const previousCandidates = candidates;
+    const candidateToMove = previousCandidates.find(
+      (candidate) => getCandidateIdentifier(candidate) === payload.candidateIdentifier,
+    );
+
+    if (!candidateToMove) {
+      setInteractionError('No se encontró el candidato que intentas mover.');
+      return;
+    }
+
+    const optimisticCandidates = previousCandidates.map((candidate) =>
+      getCandidateIdentifier(candidate) === payload.candidateIdentifier
+        ? { ...candidate, currentInterviewStep: destinationStep.name }
+        : candidate,
+    );
+
+    setInteractionError(null);
+    setCandidates(optimisticCandidates);
+
+    try {
+      const updateResponse = await fetch(
+        `${API_BASE_URL}/candidates/${payload.candidateIdentifier}/stage`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            applicationId: payload.candidateIdentifier,
+            currentInterviewStep: String(destinationStep.id),
+          }),
+        },
+      );
+
+      if (!updateResponse.ok) {
+        throw new Error('stage_update_failed');
+      }
+    } catch (updateError) {
+      setCandidates(previousCandidates);
+      setInteractionError('No se pudo actualizar la fase del candidato. Inténtalo de nuevo.');
+    }
+  };
+
   if (loading) {
     return (
       <Container className="py-5 text-center">
@@ -164,10 +265,23 @@ const PositionPipeline: React.FC = () => {
         <h1 className="h3 mb-0">{positionName}</h1>
       </div>
 
+      {interactionError ? (
+        <Alert variant="danger" className="mb-4" role="alert">
+          {interactionError}
+        </Alert>
+      ) : null}
+
       <Row className="g-4 align-items-stretch">
         {board.columns.map((step) => (
           <Col xs={12} md={6} xl key={step.id}>
-            <Card className="h-100 border-0 shadow-sm" data-testid={`stage-column-${step.id}`}>
+            <Card
+              className="h-100 border-0 shadow-sm"
+              data-testid={`stage-column-${step.id}`}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                void handleDropOnStep(event, step);
+              }}
+            >
               <Card.Body className="d-flex flex-column gap-3 bg-light rounded-3">
                 <div className="d-flex align-items-center justify-content-between gap-2">
                   <Card.Title as="h2" className="h5 mb-0">
@@ -183,7 +297,13 @@ const PositionPipeline: React.FC = () => {
                     </div>
                   ) : (
                     step.candidates.map((candidate) => (
-                      <Card key={`${step.id}-${candidate.fullName}`} className="border-0 shadow-sm">
+                      <Card
+                        key={`${step.id}-${getCandidateIdentifier(candidate) ?? candidate.fullName}`}
+                        className="border-0 shadow-sm"
+                        data-testid={`candidate-card-${getCandidateIdentifier(candidate) ?? candidate.fullName}`}
+                        draggable={Boolean(getCandidateIdentifier(candidate))}
+                        onDragStart={(event) => handleDragStart(event, candidate)}
+                      >
                         <Card.Body>
                           <Card.Title as="h3" className="h6 mb-2">
                             {candidate.fullName}
